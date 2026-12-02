@@ -14,12 +14,17 @@ import '../../bloc/home_state.dart';
 import '../home_clinic_card.dart';
 import '../home_search_bar.dart';
 import '../queue/radar/live_pulsing_dot.dart';
+import '../search/patient_search_filter_resolver.dart';
+import '../search/patient_search_service_entry.dart';
+import 'home_laptop_category_filters.dart';
 
 /// 2-Column Split Dashboard layout exclusively designed for Laptop viewports.
 class HomeLaptopContent extends StatefulWidget {
   final HomeState state;
   final ValueChanged<ClinicEntity> onClinicTap;
   final VoidCallback onSearchTap;
+  final ValueChanged<String>? onSearchCategoryTap;
+  final List<PatientSearchServiceEntry>? initialServices;
   final VoidCallback onTrackLiveQueue;
   final VoidCallback onViewBookings;
 
@@ -30,6 +35,8 @@ class HomeLaptopContent extends StatefulWidget {
     required this.onSearchTap,
     required this.onTrackLiveQueue,
     required this.onViewBookings,
+    this.onSearchCategoryTap,
+    this.initialServices,
   });
 
   @override
@@ -39,6 +46,23 @@ class HomeLaptopContent extends StatefulWidget {
 class _HomeLaptopContentState extends State<HomeLaptopContent> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _selectedCategory = 'all';
+  List<PatientSearchServiceEntry> _catalogServices = [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialServices != null) {
+      _catalogServices = List.of(widget.initialServices!);
+    } else {
+      _loadCatalog();
+    }
+  }
+
+  Future<void> _loadCatalog() async {
+    final entries = await PatientSearchCatalogService.fetchActiveCatalog();
+    if (!mounted) return;
+    setState(() => _catalogServices = entries);
+  }
 
   @override
   void dispose() {
@@ -46,14 +70,29 @@ class _HomeLaptopContentState extends State<HomeLaptopContent> {
     super.dispose();
   }
 
+  List<String> get _availableDepartments =>
+      PatientSearchFilterResolver.resolveAvailableDepartments(
+        widget.state.allClinics,
+        services: _catalogServices,
+      );
+
+  String get _effectiveCategory =>
+      _availableDepartments.contains(_selectedCategory)
+          ? _selectedCategory
+          : 'all';
+
   List<ClinicEntity> get _filteredClinics {
-    if (_selectedCategory == 'all') return widget.state.allClinics;
-    final cat = _selectedCategory.toLowerCase();
-    return widget.state.allClinics.where((c) {
-      final clinicCat = c.category.toLowerCase();
-      final name = c.name.toLowerCase();
-      return clinicCat.contains(cat) || name.contains(cat);
-    }).toList();
+    final dept = _effectiveCategory;
+    if (dept == 'all') return widget.state.allClinics;
+    return widget.state.allClinics
+        .where(
+          (c) => PatientSearchFilterResolver.matchesDepartment(
+            c,
+            dept,
+            services: _catalogServices,
+          ),
+        )
+        .toList();
   }
 
   @override
@@ -78,7 +117,9 @@ class _HomeLaptopContentState extends State<HomeLaptopContent> {
                   controller: _searchCtrl,
                   readOnly: true,
                   margin: EdgeInsets.zero,
-                  onTap: widget.onSearchTap,
+                  onTap: () => widget.onSearchCategoryTap != null
+                      ? widget.onSearchCategoryTap!(_effectiveCategory)
+                      : widget.onSearchTap(),
                   onChanged: (val) =>
                       context.read<HomeBloc>().add(HomeSearchQueryChanged(val)),
                   onClear: () =>
@@ -193,60 +234,11 @@ class _HomeLaptopContentState extends State<HomeLaptopContent> {
   }
 
   Widget _buildCategoryFilters(AppColorsExtension colors) {
-    const categories = [
-      {'key': 'all', 'label': 'All Clinics', 'icon': Icons.apps_rounded},
-      {'key': 'general', 'label': 'General Medicine', 'icon': Icons.medical_services_rounded},
-      {'key': 'dent', 'label': 'Dental Care', 'icon': Icons.health_and_safety_rounded},
-      {'key': 'derm', 'label': 'Dermatology', 'icon': Icons.water_drop_rounded},
-      {'key': 'pedi', 'label': 'Pediatrics', 'icon': Icons.child_care_rounded},
-      {'key': 'ortho', 'label': 'Orthopedics', 'icon': Icons.accessibility_new_rounded},
-    ];
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: categories.map((cat) {
-          final isSelected = _selectedCategory == cat['key'];
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: InkWell(
-              onTap: () => setState(() => _selectedCategory = cat['key'] as String),
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? colors.primary.withValues(alpha: 0.15)
-                      : colors.surfaceSecondary.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isSelected ? colors.primary : colors.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      cat['icon'] as IconData,
-                      size: 15,
-                      color: isSelected ? colors.primary : colors.textSubtle,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      cat['label'] as String,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                        color: isSelected ? colors.primary : colors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
+    return HomeLaptopCategoryFilters(
+      departments: _availableDepartments,
+      selectedDepartment: _effectiveCategory,
+      onSelected: (dept) => setState(() => _selectedCategory = dept),
+      colors: colors,
     );
   }
 
@@ -659,7 +651,7 @@ class _HomeLaptopContentState extends State<HomeLaptopContent> {
             ),
             const SizedBox(height: 16),
             Text(
-              'No clinics matching "$_selectedCategory"',
+              'No clinics matching "$_effectiveCategory"',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,

@@ -10,6 +10,7 @@ import '../../domain/usecases/cancel_ticket_usecase.dart';
 import '../../domain/usecases/get_active_ticket_usecase.dart';
 import '../../domain/usecases/get_featured_clinics_usecase.dart';
 import '../../domain/usecases/join_queue_usecase.dart';
+import '../widgets/search/patient_search_filter_resolver.dart';
 import 'home_event.dart';
 import 'home_state.dart';
 
@@ -291,16 +292,16 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     var result = clinics;
     final catLower = category.trim().toLowerCase();
     if (catLower.isNotEmpty && catLower != 'all') {
-      result = result.where((c) {
-        final clinicCat = c.category.toLowerCase();
-        return clinicCat.contains(catLower);
-      }).toList();
+      result = result
+          .where((c) => PatientSearchFilterResolver.matchesDepartment(c, category))
+          .toList();
     }
     if (query.trim().isNotEmpty) {
       final q = query.trim().toLowerCase();
       result = result.where((c) {
         return c.name.toLowerCase().contains(q) ||
             c.category.toLowerCase().contains(q) ||
+            c.departments.any((d) => d.toLowerCase().contains(q)) ||
             c.address.toLowerCase().contains(q) ||
             c.city.toLowerCase().contains(q);
       }).toList();

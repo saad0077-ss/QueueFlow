@@ -3,8 +3,6 @@ import 'package:queueflow_ui/queueflow_ui.dart';
 
 import '../../../domain/entities/clinic_entity.dart';
 import 'patient_search_active_tags.dart';
-import 'patient_search_filter_dialog.dart';
-import 'patient_search_filter_resolver.dart';
 import 'patient_search_recent_searches.dart';
 import 'patient_search_results_area.dart';
 import 'patient_search_top_bar.dart';
@@ -14,9 +12,7 @@ class PatientSearchContentView extends StatelessWidget {
   final bool autoFocus;
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<String> onSearchSubmitted;
-  final List<ClinicEntity> allClinics;
-  final void Function(String dept, String service, Set<String> quick)
-  onApplyFilters;
+  final VoidCallback onOpenFilter;
   final bool hasActiveFilters;
   final int activeCount;
   final String selectedDepartment;
@@ -41,8 +37,7 @@ class PatientSearchContentView extends StatelessWidget {
     required this.autoFocus,
     required this.onSearchChanged,
     required this.onSearchSubmitted,
-    required this.allClinics,
-    required this.onApplyFilters,
+    required this.onOpenFilter,
     required this.hasActiveFilters,
     required this.activeCount,
     required this.selectedDepartment,
@@ -84,17 +79,7 @@ class PatientSearchContentView extends StatelessWidget {
                   autoFocus: autoFocus,
                   onSearchChanged: onSearchChanged,
                   onSearchSubmitted: onSearchSubmitted,
-                  onOpenFilter: () => PatientSearchFilterDialog.show(
-                    context,
-                    allDepartments:
-                        PatientSearchFilterResolver.resolveAvailableDepartments(
-                          allClinics,
-                        ),
-                    initialDepartment: selectedDepartment,
-                    initialService: selectedService,
-                    initialQuickFilters: activeQuickFilters,
-                    onApply: onApplyFilters,
-                  ),
+                  onOpenFilter: onOpenFilter,
                   hasActiveFilters: hasActiveFilters,
                   activeCount: activeCount,
                   horizontalPadding: pad,

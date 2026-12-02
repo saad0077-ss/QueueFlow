@@ -14,6 +14,36 @@ class TenantRepositoryImpl implements TenantRepository {
   TenantRepositoryImpl({FirebaseFirestore? firestore})
     : _firestore = firestore ?? FirebaseFirestore.instance;
 
+  static const String _hostedClinicPortalUrl =
+      'https://queueflow-clinic-9019e.web.app';
+  static const String _localClinicPortalUrl = 'http://localhost:5000';
+
+  /// Builds the clinic admin activation link pointing to the hosted portal in release builds.
+  static String buildClinicInviteUrl({
+    required String clinicId,
+    required String adminEmail,
+    required String adminName,
+    required String clinicName,
+    String role = 'clinic_admin',
+    bool isRelease = kReleaseMode,
+  }) {
+    final baseHost =
+        isRelease ? _hostedClinicPortalUrl : _localClinicPortalUrl;
+    return Uri.parse(baseHost)
+        .replace(
+          path: '/',
+          queryParameters: {
+            'invite': 'true',
+            'clinicId': clinicId,
+            'email': adminEmail,
+            'name': adminName,
+            'clinic': clinicName,
+            'role': role,
+          },
+        )
+        .toString();
+  }
+
   static const Set<String> dummyEmails = {
     'priya@sunrisehealth.com',
     'rahul@smiledental.com',
@@ -196,13 +226,12 @@ class TenantRepositoryImpl implements TenantRepository {
       }
     }
 
-    // In development mode, point to http://localhost:5000 (HTTP for local flutter web)
-    final String baseHost = kReleaseMode
-        ? 'https://clinic.queueflow.com'
-        : 'http://localhost:5000';
-
-    final inviteUrl =
-        '$baseHost/?invite=true&clinicId=${docRef.id}&email=$cleanEmail&name=${Uri.encodeComponent(cleanAdmin)}&clinic=${Uri.encodeComponent(cleanName)}';
+    final inviteUrl = buildClinicInviteUrl(
+      clinicId: docRef.id,
+      adminEmail: cleanEmail,
+      adminName: cleanAdmin,
+      clinicName: cleanName,
+    );
 
     // 3. Audit & Invites record
     await _firestore.collection('invites').add({
@@ -216,56 +245,11 @@ class TenantRepositoryImpl implements TenantRepository {
     });
 
     // 4. Dispatch branded clinic admin invite email via Vercel microservice
-    bool emailDelivered = false;
-    String? emailFeedback;
-
-    try {
-      final response = await http.post(
-        Uri.parse('https://queueflow-mailer.vercel.app/api/send-clinic-invite'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'clinicName': cleanName,
-          'adminName': cleanAdmin,
-          'adminEmail': cleanEmail,
-          'inviterName': 'Alex Chen', // Platform Owner
-          'inviteUrl': inviteUrl,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        emailDelivered = true;
-        debugPrint(
-          'Branded clinic invite email successfully dispatched to $cleanEmail',
-        );
-      } else {
-        debugPrint(
-          'Clinic invite email warning (${response.statusCode}): ${response.body}',
-        );
-        try {
-          final data = jsonDecode(response.body);
-          final errorMsg = data['error']?.toString() ?? '';
-          if (response.statusCode == 403 ||
-              errorMsg.contains('own email address') ||
-              errorMsg.contains('403')) {
-            emailFeedback = 'Resend sandbox limits server dispatch. Use direct mail compose to send to $cleanEmail.';
-          } else {
-            emailFeedback = errorMsg.isNotEmpty
-                ? errorMsg
-                : 'Email service returned error ${response.statusCode}';
-          }
-        } catch (_) {
-          emailFeedback = 'Email service returned error ${response.statusCode}';
-        }
-      }
-    } catch (e) {
-      debugPrint('Failed to dispatch clinic invite email via microservice: $e');
-      emailFeedback = 'Network error while contacting email microservice.';
-    }
-
-    return OnboardClinicResult(
+    return _dispatchInviteEmail(
+      clinicName: cleanName,
+      adminName: cleanAdmin,
+      adminEmail: cleanEmail,
       inviteUrl: inviteUrl,
-      emailDelivered: emailDelivered,
-      emailFeedback: emailFeedback,
     );
   }
 
@@ -419,9 +403,12 @@ class TenantRepositoryImpl implements TenantRepository {
     final cleanName = clinicName.trim();
     final cleanAdmin = adminName.trim();
 
-    final inviteUrl = kDebugMode
-        ? 'http://localhost:5000/?invite=true&email=$cleanEmail&clinic=${Uri.encodeComponent(cleanName)}&name=${Uri.encodeComponent(cleanAdmin)}&role=clinic_admin'
-        : 'https://queueflow.app/clinic/invite?email=$cleanEmail&clinic=${Uri.encodeComponent(cleanName)}&name=${Uri.encodeComponent(cleanAdmin)}&role=clinic_admin';
+    final inviteUrl = buildClinicInviteUrl(
+      clinicId: clinicId,
+      adminEmail: cleanEmail,
+      adminName: cleanAdmin,
+      clinicName: cleanName,
+    );
 
     await _firestore.collection('invites').doc(cleanEmail).set({
       'clinicId': clinicId,
@@ -433,6 +420,20 @@ class TenantRepositoryImpl implements TenantRepository {
       'resentAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
+    return _dispatchInviteEmail(
+      clinicName: cleanName,
+      adminName: cleanAdmin,
+      adminEmail: cleanEmail,
+      inviteUrl: inviteUrl,
+    );
+  }
+
+  Future<OnboardClinicResult> _dispatchInviteEmail({
+    required String clinicName,
+    required String adminName,
+    required String adminEmail,
+    required String inviteUrl,
+  }) async {
     bool emailDelivered = false;
     String? emailFeedback;
 
@@ -441,24 +442,31 @@ class TenantRepositoryImpl implements TenantRepository {
         Uri.parse('https://queueflow-mailer.vercel.app/api/send-clinic-invite'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'clinicName': cleanName,
-          'adminName': cleanAdmin,
-          'adminEmail': cleanEmail,
-          'inviterName': 'Alex Chen',
+          'clinicName': clinicName,
+          'adminName': adminName,
+          'adminEmail': adminEmail,
+          'inviterName': 'Alex Chen', // Platform Owner
           'inviteUrl': inviteUrl,
         }),
       );
 
       if (response.statusCode == 200) {
         emailDelivered = true;
+        debugPrint(
+          'Branded clinic invite email successfully dispatched to $adminEmail',
+        );
       } else {
+        debugPrint(
+          'Clinic invite email warning (${response.statusCode}): ${response.body}',
+        );
         try {
           final data = jsonDecode(response.body);
           final errorMsg = data['error']?.toString() ?? '';
           if (response.statusCode == 403 ||
               errorMsg.contains('own email address') ||
               errorMsg.contains('403')) {
-            emailFeedback = 'Resend sandbox limits server dispatch. Use direct mail compose to send to $cleanEmail.';
+            emailFeedback =
+                'Resend sandbox limits server dispatch. Use direct mail compose to send to $adminEmail.';
           } else {
             emailFeedback = errorMsg.isNotEmpty
                 ? errorMsg
@@ -469,6 +477,7 @@ class TenantRepositoryImpl implements TenantRepository {
         }
       }
     } catch (e) {
+      debugPrint('Failed to dispatch clinic invite email via microservice: $e');
       emailFeedback = 'Network error while contacting email microservice.';
     }
 

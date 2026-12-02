@@ -57,7 +57,7 @@ class AboutHeroVersionBadge extends StatelessWidget {
         border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
       ),
       child: Text(
-        'v1.0.0 · Build 1 · Patient App',
+        'v1.0.0 · Build 2 · Patient App',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: GoogleFonts.spaceMono(

@@ -31,12 +31,12 @@ void main() {
       expect(find.text('Smart Slips'), findsOneWidget);
       expect(find.text('Live Queue Radar'), findsOneWidget);
       expect(find.text('Find & Reserve'), findsOneWidget);
-      expect(find.text('1.0.0 (Build 1)'), findsOneWidget);
+      expect(find.text('1.0.0 (Build 2)'), findsOneWidget);
       expect(find.text('QueueFlow health suite'), findsOneWidget);
       expect(find.text('Open-Source Licenses'), findsNothing);
       expect(find.text('support@queueflow.health'), findsNothing);
 
-      final versionRight = tester.getTopRight(find.text('1.0.0 (Build 1)')).dx;
+      final versionRight = tester.getTopRight(find.text('1.0.0 (Build 2)')).dx;
       final editionRight = tester.getTopRight(find.text('Patient App')).dx;
       expect((versionRight - editionRight).abs(), lessThan(1.0));
 

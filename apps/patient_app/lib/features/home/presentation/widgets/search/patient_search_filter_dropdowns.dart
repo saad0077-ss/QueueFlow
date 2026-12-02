@@ -9,6 +9,7 @@ class PatientSearchFilterDropdowns extends StatelessWidget {
   final ValueChanged<String> onDeptChanged;
   final ValueChanged<String> onServiceChanged;
   final AppColorsExtension colors;
+  final bool isLoadingServices;
 
   const PatientSearchFilterDropdowns({
     super.key,
@@ -19,6 +20,7 @@ class PatientSearchFilterDropdowns extends StatelessWidget {
     required this.onDeptChanged,
     required this.onServiceChanged,
     required this.colors,
+    this.isLoadingServices = false,
   });
 
   @override
@@ -69,8 +71,7 @@ class PatientSearchFilterDropdowns extends StatelessWidget {
             ),
           ),
         ),
-        if (tempDept.toLowerCase() != 'all' &&
-            availableServices.isNotEmpty) ...[
+        if (tempDept.toLowerCase() != 'all') ...[
           const SizedBox(height: 16),
           Text(
             'SELECT SERVICE',
@@ -83,40 +84,59 @@ class PatientSearchFilterDropdowns extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
               color: colors.surfaceSecondary,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: colors.border),
             ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: ['all', ...availableServices].contains(tempService)
-                    ? tempService
-                    : 'all',
-                isExpanded: true,
-                dropdownColor: colors.surfaceElevated,
-                icon: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: colors.textSubtle,
-                ),
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                ),
-                items: [
-                  const DropdownMenuItem<String>(
-                    value: 'all',
-                    child: Text('All Services'),
+            child: availableServices.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      isLoadingServices
+                          ? 'Loading active services...'
+                          : 'No active services configured under this department',
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  )
+                : DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: ['all', ...availableServices].contains(tempService)
+                          ? tempService
+                          : 'all',
+                      isExpanded: true,
+                      dropdownColor: colors.surfaceElevated,
+                      icon: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: colors.textSubtle,
+                      ),
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: 'all',
+                          child: Text('All Services'),
+                        ),
+                        ...availableServices.map(
+                          (s) => DropdownMenuItem<String>(
+                            value: s,
+                            child: Text(s),
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) =>
+                          val != null ? onServiceChanged(val) : null,
+                    ),
                   ),
-                  ...availableServices.map(
-                    (s) => DropdownMenuItem<String>(value: s, child: Text(s)),
-                  ),
-                ],
-                onChanged: (val) => val != null ? onServiceChanged(val) : null,
-              ),
-            ),
           ),
         ],
       ],

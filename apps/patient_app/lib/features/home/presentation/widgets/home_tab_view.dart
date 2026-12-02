@@ -30,12 +30,16 @@ class _HomeTabViewState extends State<HomeTabView> {
     super.dispose();
   }
 
-  void _openSearchScreen(BuildContext context, HomeState state) async {
+  void _openSearchScreen(
+    BuildContext context,
+    HomeState state, {
+    String initialCategory = 'all',
+  }) async {
     final result = await Navigator.of(context).push<dynamic>(
       MaterialPageRoute(
         builder: (_) => PatientSearchScreen(
           allClinics: state.allClinics,
-          initialCategory: 'all',
+          initialCategory: initialCategory,
           initialQuery: _searchCtrl.text,
         ),
       ),
@@ -66,6 +70,8 @@ class _HomeTabViewState extends State<HomeTabView> {
                 state: state,
                 onClinicTap: (clinic) => _showClinicDetailsModal(context, clinic),
                 onSearchTap: () => _openSearchScreen(context, state),
+                onSearchCategoryTap: (cat) =>
+                    _openSearchScreen(context, state, initialCategory: cat),
                 onTrackLiveQueue: () {
                   bloc.add(const HomeRefreshRequested());
                   bloc.add(const HomeNavTabChanged(1));
