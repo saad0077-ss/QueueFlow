@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:queueflow_ui/queueflow_ui.dart';
 
+import '../../../domain/entities/clinic_entity.dart';
 import 'patient_search_dialog_actions.dart';
+import 'patient_search_filter_dialog_header.dart';
 import 'patient_search_filter_dropdowns.dart';
 import 'patient_search_filter_resolver.dart';
 import 'patient_search_quick_prefs.dart';
+import 'patient_search_service_entry.dart';
 
 class PatientSearchFilterDialog extends StatefulWidget {
   final List<String> allDepartments;
+  final List<ClinicEntity> allClinics;
+  final List<PatientSearchServiceEntry> services;
+  final bool isLoadingServices;
   final String initialDepartment;
   final String initialService;
   final Set<String> initialQuickFilters;
@@ -20,6 +26,9 @@ class PatientSearchFilterDialog extends StatefulWidget {
     required this.initialService,
     required this.initialQuickFilters,
     required this.onApply,
+    this.allClinics = const [],
+    this.services = const [],
+    this.isLoadingServices = false,
   });
 
   static Future<void> show(
@@ -30,12 +39,18 @@ class PatientSearchFilterDialog extends StatefulWidget {
     required Set<String> initialQuickFilters,
     required void Function(String dept, String service, Set<String> quick)
     onApply,
+    List<ClinicEntity> allClinics = const [],
+    List<PatientSearchServiceEntry> services = const [],
+    bool isLoadingServices = false,
   }) {
     return showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.7),
       builder: (ctx) => PatientSearchFilterDialog(
         allDepartments: allDepartments,
+        allClinics: allClinics,
+        services: services,
+        isLoadingServices: isLoadingServices,
         initialDepartment: initialDepartment,
         initialService: initialService,
         initialQuickFilters: initialQuickFilters,
@@ -65,8 +80,8 @@ class _PatientSearchFilterDialogState extends State<PatientSearchFilterDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final availableServices =
-        PatientSearchFilterResolver.getServicesForDepartment(_tempDept);
+    final availableServices = PatientSearchFilterResolver
+        .getServicesForDepartment(_tempDept, widget.services, allClinics: widget.allClinics);
 
     return Dialog(
       backgroundColor: colors.surfaceElevated,
@@ -85,13 +100,14 @@ class _PatientSearchFilterDialogState extends State<PatientSearchFilterDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader(context, colors),
+                PatientSearchFilterDialogHeader(colors: colors),
                 const SizedBox(height: 18),
                 PatientSearchFilterDropdowns(
                   allDepartments: widget.allDepartments,
                   tempDept: _tempDept,
                   tempService: _tempService,
                   availableServices: availableServices,
+                  isLoadingServices: widget.isLoadingServices,
                   onDeptChanged: (d) => setState(() {
                     _tempDept = d;
                     _tempService = 'all';
@@ -127,42 +143,6 @@ class _PatientSearchFilterDialogState extends State<PatientSearchFilterDialog> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, AppColorsExtension colors) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: colors.primaryTint,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              alignment: Alignment.center,
-              child: Icon(Icons.tune_rounded, color: colors.primary, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              'Filter Clinics',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: colors.textPrimary,
-                letterSpacing: -0.2,
-              ),
-            ),
-          ],
-        ),
-        IconButton(
-          icon: Icon(Icons.close_rounded, color: colors.textSubtle),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
     );
   }
 }

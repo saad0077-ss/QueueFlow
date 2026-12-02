@@ -1,40 +1,132 @@
 import '../../../domain/entities/clinic_entity.dart';
-import 'patient_search_department_constants.dart';
+import 'patient_search_clinic_matcher.dart';
+import 'patient_search_service_entry.dart';
 
+/// Resolves real departments, department-scoped services, and delegates matching.
 class PatientSearchFilterResolver {
-  static const List<String> fallbackDepartments = [
-    'General Medicine',
-    'Dental & Oral Surgery',
-    'Dermatology & Cosmetology',
-    'Pediatrics & Child Care',
-    'Orthopedics & Sports Rehab',
-    'Cardiology',
-    'Diagnostics',
-    'Ear, Nose & Throat (ENT)',
-  ];
+  const PatientSearchFilterResolver._();
+
+  static String resolveEntryDepartment(
+    PatientSearchServiceEntry entry,
+    Map<String, ClinicEntity> clinicById,
+  ) {
+    final direct = entry.departmentName.trim();
+    if (direct.isNotEmpty) return direct;
+    final clinic = clinicById[entry.clinicId];
+    if (clinic == null || entry.departmentId.isEmpty) return '';
+    final idx = clinic.departmentIds.indexOf(entry.departmentId);
+    if (idx >= 0 && idx < clinic.departments.length) {
+      return clinic.departments[idx].trim();
+    }
+    return '';
+  }
 
   static List<String> resolveAvailableDepartments(
-    List<ClinicEntity> allClinics,
-  ) {
-    final Set<String> depts = {'all'};
+    List<ClinicEntity> allClinics, {
+    List<PatientSearchServiceEntry> services = const [],
+  }) {
+    final byLower = <String, String>{};
+    final clinicById = {for (final c in allClinics) c.id: c};
+
+    void addDept(String raw) {
+      final clean = raw.trim();
+      if (clean.isEmpty) return;
+      final key = clean.toLowerCase();
+      if (key == 'all') return;
+      byLower.putIfAbsent(key, () => clean);
+    }
+
     for (final clinic in allClinics) {
-      if (clinic.category.isNotEmpty) {
-        final parts = clinic.category.split(RegExp(r'[,·•]'));
-        for (final p in parts) {
-          final clean = p.trim();
-          if (clean.isNotEmpty) depts.add(clean);
+      if (clinic.departments.isNotEmpty) {
+        for (final d in clinic.departments) {
+          addDept(d);
+        }
+      } else if (clinic.category.isNotEmpty) {
+        for (final part in clinic.category.split(RegExp(r'[,·•]'))) {
+          addDept(part);
         }
       }
     }
-    for (final def in fallbackDepartments) {
-      depts.add(def);
+
+    for (final entry in services) {
+      if (!entry.isActive) continue;
+      if (clinicById.isNotEmpty && !clinicById.containsKey(entry.clinicId)) {
+        continue;
+      }
+      addDept(resolveEntryDepartment(entry, clinicById));
     }
-    return depts.toList();
+
+    final sorted = byLower.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return ['all', ...sorted];
   }
 
-  static List<String> getServicesForDepartment(String dept) {
-    return PatientSearchDepartmentConstants.getServicesForDepartment(dept);
+  static List<String> getServicesForDepartment(
+    String dept,
+    List<PatientSearchServiceEntry> services, {
+    List<ClinicEntity> allClinics = const [],
+  }) {
+    final deptClean = dept.trim().toLowerCase();
+    if (deptClean.isEmpty || deptClean == 'all') return const [];
+
+    final clinicById = {for (final c in allClinics) c.id: c};
+    final matchingDeptIds = collectMatchingDepartmentIds(allClinics, deptClean);
+    final byLower = <String, String>{};
+
+    for (final entry in services) {
+      if (!entry.isActive) continue;
+      if (clinicById.isNotEmpty && !clinicById.containsKey(entry.clinicId)) {
+        continue;
+      }
+      final resolved = resolveEntryDepartment(entry, clinicById).toLowerCase();
+      final matchesByName = resolved == deptClean;
+      final matchesById =
+          entry.departmentId.isNotEmpty &&
+          matchingDeptIds.contains(entry.departmentId);
+      if (!matchesByName && !matchesById) continue;
+
+      final cleanService = entry.serviceName.trim();
+      if (cleanService.isEmpty) continue;
+      byLower.putIfAbsent(cleanService.toLowerCase(), () => cleanService);
+    }
+
+    final sorted = byLower.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return sorted;
   }
+
+  static Set<String> collectMatchingDepartmentIds(
+    List<ClinicEntity> clinics,
+    String deptLower,
+  ) {
+    if (deptLower.isEmpty || deptLower == 'all') return const {};
+    final ids = <String>{};
+    for (final c in clinics) {
+      final len = c.departments.length < c.departmentIds.length
+          ? c.departments.length
+          : c.departmentIds.length;
+      for (var i = 0; i < len; i++) {
+        if (c.departments[i].trim().toLowerCase() == deptLower) {
+          final id = c.departmentIds[i].trim();
+          if (id.isNotEmpty) ids.add(id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  static bool matchesDepartment(
+    ClinicEntity clinic,
+    String selectedDepartment, {
+    List<PatientSearchServiceEntry> services = const [],
+    Map<String, ClinicEntity>? clinicById,
+  }) =>
+      PatientSearchClinicMatcher.matchesDepartment(
+        clinic,
+        selectedDepartment,
+        services: services,
+        clinicById: clinicById,
+      );
 
   static List<ClinicEntity> filterClinics({
     required List<ClinicEntity> allClinics,
@@ -42,57 +134,14 @@ class PatientSearchFilterResolver {
     required String selectedService,
     required Set<String> activeQuickFilters,
     required String query,
-  }) {
-    var result = List<ClinicEntity>.from(allClinics);
-
-    // 1. Department Filter
-    if (selectedDepartment.toLowerCase() != 'all') {
-      final deptLower = selectedDepartment.toLowerCase();
-      result = result
-          .where((c) => c.category.toLowerCase().contains(deptLower))
-          .toList();
-    }
-
-    // 2. Service Filter
-    if (selectedService.toLowerCase() != 'all') {
-      final sLower = selectedService.toLowerCase();
-      result = result
-          .where(
-            (c) =>
-                c.category.toLowerCase().contains(sLower) ||
-                c.name.toLowerCase().contains(sLower),
-          )
-          .toList();
-    }
-
-    // 3. Quick Filters
-    if (activeQuickFilters.contains('open')) {
-      result = result.where((c) => c.isOpenNow).toList();
-    }
-    if (activeQuickFilters.contains('rating')) {
-      result = result.where((c) => c.rating >= 4.5).toList();
-    }
-    if (activeQuickFilters.contains('near')) {
-      result = result.where((c) {
-        final km = c.distanceKm;
-        return km != null && km <= 2.0;
-      }).toList();
-    }
-    if (activeQuickFilters.contains('queue')) {
-      result = result.where((c) => c.hasLiveQueue).toList();
-    }
-
-    // 4. Search Query Filter
-    final q = query.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      result = result.where((c) {
-        return c.name.toLowerCase().contains(q) ||
-            c.category.toLowerCase().contains(q) ||
-            c.address.toLowerCase().contains(q) ||
-            c.city.toLowerCase().contains(q);
-      }).toList();
-    }
-
-    return result;
-  }
+    List<PatientSearchServiceEntry> services = const [],
+  }) =>
+      PatientSearchClinicMatcher.filterClinics(
+        allClinics: allClinics,
+        selectedDepartment: selectedDepartment,
+        selectedService: selectedService,
+        activeQuickFilters: activeQuickFilters,
+        query: query,
+        services: services,
+      );
 }
